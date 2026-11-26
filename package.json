@@ -14,7 +14,7 @@
     "url": "https://github.com/vigliafg/epub-studio/issues"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.12.0"
   },
   "main": "dist-electron/main.js",
   "type": "commonjs",
@@ -50,7 +50,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
     "cross-env": "^7.0.3",
-    "electron": "^33.2.1",
+    "electron": "^45.5.0",
     "electron-builder": "^25.1.8",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",

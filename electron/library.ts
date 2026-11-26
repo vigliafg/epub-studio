@@ -142,6 +142,34 @@ function safeJson<T>(value: unknown, fallback: T): T {
   }
 }
 
+/**
+ * Migrazione al primo avvio con node:sqlite: la versione precedente salvava la
+ * libreria in library.json. I record assenti dal database vengono importati,
+ * poi il file viene rinominato così l'import avviene una sola volta e resta
+ * come backup.
+ */
+async function migrateLegacyJson(library: Library, dir: string): Promise<void> {
+  const jsonPath = path.join(dir, 'library.json');
+  let raw: string;
+  try {
+    raw = await fs.readFile(jsonPath, 'utf8');
+  } catch {
+    return;
+  }
+  let records: BookRecord[] = [];
+  try {
+    const parsed = JSON.parse(raw);
+    records = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.books) ? parsed.books : [];
+  } catch {
+    return; // file illeggibile: non lo si tocca
+  }
+  const existing = new Set((await library.list()).map((book) => book.id));
+  for (const record of records) {
+    if (record?.id && !existing.has(record.id)) await library.upsert(record);
+  }
+  await fs.rename(jsonPath, `${jsonPath}.migrated`).catch(() => undefined);
+}
+
 export class Library {
   private driver: Driver;
   readonly backend: 'sqlite' | 'json';
@@ -156,7 +184,9 @@ export class Library {
       // node:sqlite is available in newer Node/Electron runtimes.
       const sqlite = require('node:sqlite') as { DatabaseSync: new (p: string) => any };
       const db = new sqlite.DatabaseSync(path.join(dir, 'library.db'));
-      return new Library(new SqliteDriver(db), 'sqlite');
+      const library = new Library(new SqliteDriver(db), 'sqlite');
+      await migrateLegacyJson(library, dir);
+      return library;
     } catch {
       const json = new JsonDriver(dir);
       await json.init();

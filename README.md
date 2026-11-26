@@ -32,7 +32,7 @@ libreria in `localStorage`, libreria di esempio da `public/sample.epub`).
 
 | Componente | Note |
 |---|---|
-| Node 18+ | build e sviluppo |
+| Node 22.12+ | build e sviluppo |
 | Calibre installato | **non richiesto**: se c'è, l'app lo usa; altrimenti usa il runtime incluso |
 
 ### Motore incluso nel pacchetto
@@ -125,8 +125,9 @@ nessuno strumento porta con sé una seconda interfaccia.
   invece di fallire silenziosamente. Check book e spell check richiedono Calibre completo.
 - La voce «Apri nell'editor di Calibre» compare solo se `ebook-edit` è presente.
 - epubcheck richiede Java (comando `epubcheck` o `epubcheck.jar`).
-- La libreria usa SQLite solo se il runtime espone `node:sqlite`; altrimenti un file JSON
-  scritto atomicamente in `userData`.
+- La libreria usa SQLite solo se il runtime espone `node:sqlite` (Electron 45); altrimenti un file JSON
+  scritto atomicamente in `userData`. Al primo avvio con SQLite i libri del vecchio `library.json`
+  vengono importati una volta sola e il file resta come `library.json.migrated`.
 
 ## Licenza
 

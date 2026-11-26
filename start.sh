@@ -36,7 +36,7 @@ for arg in "$@"; do
 done
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "Errore: Node.js non è installato (richiesto Node 18+)." >&2
+  echo "Errore: Node.js non è installato (richiesto Node 22.12+)." >&2
   exit 1
 fi
 
@@ -46,8 +46,8 @@ if ! command -v npm >/dev/null 2>&1; then
 fi
 
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-if [ "$NODE_MAJOR" -lt 18 ]; then
-  echo "Errore: serve Node 18 o superiore (trovato $(node -v))." >&2
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  echo "Errore: serve Node 22.12 o superiore (trovato $(node -v))." >&2
   exit 1
 fi
 

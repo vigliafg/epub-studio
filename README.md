@@ -20,6 +20,10 @@ npm start          # avvia Electron sulla build
 npm run dist       # pacchetto con electron-builder (dmg / nsis / AppImage)
 ```
 
+In alternativa, il lanciatore `./start.sh` installa le dipendenze se mancano e avvia
+l'app: `--build` per la build di produzione, `--web` per il solo renderer, `--help`
+per le opzioni.
+
 In `npm run dev` la finestra Electron si apre da sola. `npm run dev:web` avvia solo il renderer:
 in quella modalità il bridge IPC è assente e viene usato uno shim (apertura file via input,
 libreria in `localStorage`, libreria di esempio da `public/sample.epub`).

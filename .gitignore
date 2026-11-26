@@ -1,0 +1,34 @@
+# Dipendenze
+node_modules/
+
+# Build e pacchetti
+dist/
+dist-electron/
+release/
+out/
+*.tsbuildinfo
+
+# Runtime Python distribuito: pesante, si rigenera con `npm run runtime`
+sidecar/runtime/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Ambiente locale
+.env
+.env.*
+!.env.example
+
+# Editor e sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+.vite/
+
+# Strumenti locali dell'agente
+.freebuff/

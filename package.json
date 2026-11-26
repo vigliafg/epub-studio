@@ -1,0 +1,82 @@
+{
+  "name": "epub-studio",
+  "productName": "EPUB Studio",
+  "version": "0.1.0",
+  "description": "EPUB Studio — reader, editor e toolkit EPUB con interfaccia Adobe Acrobat",
+  "license": "GPL-3.0-or-later",
+  "author": "vigliafg",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vigliafg/epub-studio.git"
+  },
+  "homepage": "https://github.com/vigliafg/epub-studio#readme",
+  "bugs": {
+    "url": "https://github.com/vigliafg/epub-studio/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "dist-electron/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "concurrently -k -n VITE,ELECTRON -c cyan,magenta \"vite --port 5173 --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
+    "dev:web": "vite --port 5173 --host 127.0.0.1",
+    "build": "npm run build:main && npm run build:renderer",
+    "build:main": "tsc -p tsconfig.electron.json",
+    "build:renderer": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "start": "electron .",
+    "runtime": "node scripts/fetch-runtime.mjs",
+    "dist": "npm run build && electron-builder"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.6.0",
+    "@codemirror/lang-css": "^6.3.0",
+    "@codemirror/lang-html": "^6.4.9",
+    "@codemirror/lang-xml": "^6.1.0",
+    "@codemirror/language": "^6.10.2",
+    "@codemirror/search": "^6.5.6",
+    "@codemirror/state": "^6.4.1",
+    "@codemirror/view": "^6.28.6",
+    "epubjs": "^0.3.93",
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.454.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "org.vigliafg.epubstudio",
+    "productName": "EPUB Studio",
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "sidecar/bridge.py",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "sidecar/bridge.py",
+        "to": "sidecar/bridge.py"
+      },
+      {
+        "from": "sidecar/runtime",
+        "to": "sidecar/runtime"
+      }
+    ],
+    "mac": { "target": ["dmg"], "category": "public.app-category.productivity" },
+    "win": { "target": ["nsis"] },
+    "linux": { "target": ["AppImage", "deb"], "category": "Office" }
+  }
+}

@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "description": "EPUB Studio — reader, editor e toolkit EPUB con interfaccia Adobe Acrobat",
   "license": "GPL-3.0-or-later",
-  "author": "vigliafg",
+  "author": {
+    "name": "vigliafg",
+    "email": "vigliafg@users.noreply.github.com"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/vigliafg/epub-studio.git"
@@ -59,6 +62,10 @@
   "build": {
     "appId": "org.vigliafg.epubstudio",
     "productName": "EPUB Studio",
+    "directories": {
+      "output": "release"
+    },
+    "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "files": [
       "dist/**",
       "dist-electron/**",

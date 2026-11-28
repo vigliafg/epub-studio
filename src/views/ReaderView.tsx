@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import ePub, { type Book, type Rendition } from 'epubjs';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getSession } from '../state/sessions';
 import { readerBus } from '../state/bus';
 import { store, useStore } from '../state/store';
@@ -14,7 +15,21 @@ const HIGHLIGHT_FILL: Record<string, string> = {
   blue: '#a8c7fa',
 };
 
+type ViewMode = 'single' | 'continuous' | 'facing';
+
+/** Larghezza riservata ai margini laterali: ospitano le frecce e le aree di click. */
+const STAGE_GUTTER = 56;
+/** Respiro verticale sopra e sotto il foglio. */
+const STAGE_PAD_Y = 8;
+const MAX_SHEET_WIDTH: Record<ViewMode, number> = { single: 960, facing: 1360, continuous: 960 };
+const MIN_SHEET_WIDTH = 280;
+const MIN_SHEET_HEIGHT = 220;
+
+const flowOf = (mode: ViewMode): 'paginated' | 'scrolled' => (mode === 'continuous' ? 'scrolled' : 'paginated');
+const spreadOf = (mode: ViewMode): 'none' | 'auto' => (mode === 'facing' ? 'auto' : 'none');
+
 export function ReaderView({ doc }: { doc: DocumentTab }) {
+  const stageRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const bookRef = useRef<Book | null>(null);
   const renditionRef = useRef<Rendition | null>(null);
@@ -22,6 +37,9 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
   const saveTimer = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sheet, setSheet] = useState({ w: 0, h: 0 });
+  const [atStart, setAtStart] = useState(true);
+  const [atEnd, setAtEnd] = useState(false);
   const theme = useStore((s) => s.theme);
   const viewMode = useStore((s) => s.viewMode);
   const zoom = useStore((s) => s.zoom);
@@ -30,31 +48,51 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
   const session = getSession(doc.id);
   const bookRecord = books.find((b) => b.id === doc.bookId);
 
-  const flowOf = (mode: string): 'paginated' | 'scrolled' => (mode === 'continuous' ? 'scrolled' : 'paginated');
-  const spreadOf = (mode: string): 'none' | 'auto' => (mode === 'facing' ? 'auto' : 'none');
+  /** Dimensioni del foglio calcolate sullo spazio realmente disponibile. */
+  const measureSheet = (mode: ViewMode) => {
+    const stage = stageRef.current;
+    if (!stage) return { w: 0, h: 0 };
+    const rect = stage.getBoundingClientRect();
+    const gutter = mode === 'continuous' ? 0 : STAGE_GUTTER;
+    const width = Math.floor(Math.min(MAX_SHEET_WIDTH[mode], Math.max(MIN_SHEET_WIDTH, rect.width - gutter * 2)));
+    const height = Math.floor(Math.max(MIN_SHEET_HEIGHT, rect.height - STAGE_PAD_Y * 2));
+    return { w: width, h: height };
+  };
 
-  /* --------------------------------------------------------------- open */
+  const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }) =>
+    Math.abs(a.w - b.w) < 1 && Math.abs(a.h - b.h) < 1;
+
+  /* ------------------------------------------------------ misura del viewport */
 
   useEffect(() => {
-    if (!session || !hostRef.current) return;
-    const host = hostRef.current;
-    let destroyed = false;
-    setReady(false);
-    setError(null);
+    const stage = stageRef.current;
+    if (!stage) return;
+    const update = () => {
+      const next = measureSheet(store.get().viewMode);
+      setSheet((prev) => (next.w && !sameSize(prev, next) ? next : prev));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(stage);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.id]);
 
-    const book = ePub(toArrayBuffer(session.archive.source.data));
-    bookRef.current = book;
+  /* -------------------------------------- ridimensionamento del motore EPUB */
 
-    const rendition = book.renderTo(host, {
-      width: '100%',
-      height: '100%',
-      flow: flowOf(store.get().viewMode),
-      spread: spreadOf(store.get().viewMode),
-      manager: 'default',
-      allowScriptedContent: true,
-    });
-    renditionRef.current = rendition;
+  useEffect(() => {
+    const rendition = renditionRef.current;
+    if (!rendition || !ready || !sheet.w || !sheet.h) return;
+    try {
+      rendition.resize(sheet.w, sheet.h);
+    } catch {
+      /* vista non ancora pronta: il resize verrà ritentato al prossimo cambio */
+    }
+  }, [sheet.w, sheet.h, ready, viewMode]);
 
+  /* -------------------------------------------------- registrazione handlers */
+
+  const bindRendition = (rendition: Rendition) => {
     rendition.themes.register('studio-light', {
       body: { background: '#ffffff', color: '#1d1d1b', 'line-height': '1.6 !important' },
     });
@@ -64,17 +102,20 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
     rendition.themes.register('studio-sepia', {
       body: { background: '#f6efdf', color: '#3b3226', 'line-height': '1.6 !important' },
     });
-    rendition.themes.select('studio-light');
-
-    const startTarget = bookRecord?.lastCfi || undefined;
-
-    rendition.display(startTarget).catch(() => rendition.display());
+    rendition.themes.select(store.get().theme === 'dark' ? 'studio-dark' : 'studio-light');
+    try {
+      rendition.themes.fontSize(`${Math.round(store.get().zoom * 100)}%`);
+    } catch {
+      /* tema non ancora montato */
+    }
 
     rendition.on('relocated', (location: any) => {
       const cfi = location?.start?.cfi;
       if (!cfi) return;
-      const page = location.start.displayed?.page ?? 0;
-      const total = location.start.displayed?.total ?? 0;
+      const page: number = location.start.displayed?.page ?? 0;
+      const total: number = location.start.displayed?.total ?? 0;
+      setAtStart(page <= 1);
+      setAtEnd(total > 0 && page >= total);
       store.set({
         status: total ? `Pagina ${page} di ${total}` : 'Lettura',
       });
@@ -91,8 +132,8 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
     });
 
     rendition.hooks.content.register((contents: any) => {
-      const doc = contents.document;
-      const style = doc.createElement('style');
+      const contentDoc = contents.document;
+      const style = contentDoc.createElement('style');
       style.textContent = `
         ::selection { background: rgba(20,115,230,.28); }
         .epub-hl-yellow { background: ${HIGHLIGHT_FILL.yellow}80; }
@@ -101,26 +142,61 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
         .epub-hl-blue { background: ${HIGHLIGHT_FILL.blue}80; }
         a { color: #b30b00; }
       `;
-      doc.head.appendChild(style);
+      contentDoc.head.appendChild(style);
     });
+  };
 
-    book.ready
+  const applyHighlights = (rendition: Rendition) => {
+    const current = store.get().books.find((b) => b.id === doc.bookId);
+    (current?.highlights ?? []).forEach((highlight) => {
+      try {
+        rendition.annotations.highlight(
+          highlight.cfi,
+          { id: highlight.id },
+          undefined,
+          `epub-hl-${highlight.color}`,
+          { fill: HIGHLIGHT_FILL[highlight.color], 'fill-opacity': '0.35' },
+        );
+      } catch {
+        /* CFI non più valido nella versione corrente del file */
+      }
+    });
+  };
+
+  const openBook = async (mode: ViewMode, target?: string) => {
+    const host = hostRef.current;
+    if (!session || !host) return;
+    const size = measureSheet(mode);
+    if (size.w && size.h) setSheet(size);
+    const book = ePub(toArrayBuffer(session.archive.source.data));
+    bookRef.current = book;
+    const rendition = book.renderTo(host, {
+      width: size.w || '100%',
+      height: size.h || '100%',
+      flow: flowOf(mode),
+      spread: spreadOf(mode),
+      manager: 'default',
+      allowScriptedContent: true,
+    });
+    renditionRef.current = rendition;
+    bindRendition(rendition);
+    await book.ready;
+    await rendition.display(target || bookRecord?.lastCfi || undefined);
+    applyHighlights(rendition);
+    return rendition;
+  };
+
+  /* ------------------------------------------------------------------- open */
+
+  useEffect(() => {
+    if (!session) return;
+    let destroyed = false;
+    setReady(false);
+    setError(null);
+
+    void openBook(store.get().viewMode)
       .then(() => {
-        if (destroyed) return;
-        setReady(true);
-        (bookRecord?.highlights ?? []).forEach((highlight) => {
-          try {
-            rendition.annotations.highlight(
-              highlight.cfi,
-              { id: highlight.id },
-              undefined,
-              `epub-hl-${highlight.color}`,
-              { fill: HIGHLIGHT_FILL[highlight.color], 'fill-opacity': '0.35' },
-            );
-          } catch {
-            /* CFI non più valido nella versione corrente del file */
-          }
-        });
+        if (!destroyed) setReady(true);
       })
       .catch((err: Error) => {
         if (!destroyed) setError(err.message);
@@ -128,27 +204,46 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
 
     readerBus.handler = {
       navigate: (href: string, fragment?: string) => {
+        const rendition = renditionRef.current;
+        if (!rendition || !session) return;
         const target = relativeHref(session.archive.structure.opfPath, href) + (fragment ? `#${fragment}` : '');
         void rendition.display(target);
       },
-      next: () => void rendition.next(),
-      prev: () => void rendition.prev(),
+      next: () => void renditionRef.current?.next(),
+      prev: () => void renditionRef.current?.prev(),
       setFlow: (mode) => {
+        const current = renditionRef.current?.currentLocation()?.start?.cfi ?? undefined;
         store.set({ viewMode: mode });
-        // epub.js non cambia flow a caldo in modo affidabile: si riapre la vista.
         setReady(false);
         window.setTimeout(() => {
-          renditionRef.current?.destroy();
-          void reopen();
+          try {
+            renditionRef.current?.destroy();
+          } catch {
+            /* già distrutta */
+          }
+          try {
+            bookRef.current?.destroy();
+          } catch {
+            /* già distrutto */
+          }
+          void openBook(mode, current)
+            .then(() => setReady(true))
+            .catch((err: Error) => setError(err.message));
         }, 10);
       },
       setZoom: (percent) => {
         const value = Math.min(300, Math.max(50, Math.round(percent)));
         store.set({ zoom: value / 100 });
-        rendition.themes.fontSize(`${value}%`);
+        try {
+          renditionRef.current?.themes.fontSize(`${value}%`);
+        } catch {
+          /* vista non pronta */
+        }
       },
       highlight: (color) => {
+        const rendition = renditionRef.current;
         const selection = pendingSelection.current;
+        if (!rendition) return;
         if (!selection) {
           store.toast('Seleziona prima del testo nel libro');
           return;
@@ -163,13 +258,15 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
           cfi: selection.cfi,
           color,
           text: selection.text.slice(0, 240),
-          chapter: session.archive.structure.metadata.title,
+          chapter: session?.archive.structure.metadata.title ?? '',
           createdAt: Date.now(),
         });
         store.toast('Evidenziazione salvata');
       },
       addNote: () => {
+        const rendition = renditionRef.current;
         const selection = pendingSelection.current;
+        if (!rendition) return;
         if (!selection) {
           store.toast('Seleziona prima del testo nel libro');
           return;
@@ -190,34 +287,14 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
           createdAt: Date.now(),
         });
       },
-      currentCfi: () => rendition.currentLocation()?.start?.cfi ?? null,
-      currentChapter: () => rendition.currentLocation()?.start?.href ?? null,
-    };
-
-    const reopen = async () => {
-      if (!hostRef.current) return;
-      const state = store.get();
-      const fresh = ePub(toArrayBuffer(session.archive.source.data));
-      bookRef.current = fresh;
-      const target = rendition.currentLocation()?.start?.cfi ?? bookRecord?.lastCfi ?? undefined;
-      const next = fresh.renderTo(hostRef.current, {
-        width: '100%',
-        height: '100%',
-        flow: flowOf(state.viewMode),
-        spread: spreadOf(state.viewMode),
-        manager: 'default',
-      });
-      renditionRef.current = next;
-      next.themes.register('studio-light', { body: { background: '#fff', color: '#1d1d1b' } });
-      next.themes.select('studio-light');
-      await next.display(target);
-      setReady(true);
+      currentCfi: () => renditionRef.current?.currentLocation()?.start?.cfi ?? null,
+      currentChapter: () => renditionRef.current?.currentLocation()?.start?.href ?? null,
     };
 
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-      if (event.key === 'ArrowRight') void rendition.next();
-      if (event.key === 'ArrowLeft') void rendition.prev();
+      if (event.key === 'ArrowRight' || event.key === 'PageDown') void renditionRef.current?.next();
+      if (event.key === 'ArrowLeft' || event.key === 'PageUp') void renditionRef.current?.prev();
     };
     window.addEventListener('keydown', onKey);
 
@@ -227,15 +304,17 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
       readerBus.handler = null;
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
       try {
-        rendition.destroy();
+        renditionRef.current?.destroy();
       } catch {
         /* già distrutta */
       }
       try {
-        book.destroy();
+        bookRef.current?.destroy();
       } catch {
         /* già distrutto */
       }
+      renditionRef.current = null;
+      bookRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.id]);
@@ -250,7 +329,11 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
 
   useEffect(() => {
     if (!ready) return;
-    renditionRef.current?.themes.fontSize(`${Math.round(zoom * 100)}%`);
+    try {
+      renditionRef.current?.themes.fontSize(`${Math.round(zoom * 100)}%`);
+    } catch {
+      /* vista non pronta */
+    }
   }, [zoom, ready]);
 
   /* --------------------------------------------------------------- render */
@@ -259,19 +342,66 @@ export function ReaderView({ doc }: { doc: DocumentTab }) {
     return <div className="canvas">Sessione non disponibile. Riapri il libro.</div>;
   }
 
+  const paginated = viewMode !== 'continuous';
+
   return (
-    <div className="canvas">
-      <div className="canvas-inner" style={{ padding: viewMode === 'continuous' ? 0 : 18, placeItems: 'stretch' }}>
+    <div className="canvas reader-canvas">
+      <div
+        ref={stageRef}
+        className={`reader-stage${paginated ? ' paginated' : ''}`}
+        title={paginated ? 'Clicca ai lati della pagina per sfogliare' : undefined}
+        onClick={(event) => {
+          if (!paginated) return;
+          /* solo i margini laterali sfogliano: il foglio resta selezionabile */
+          if (event.target !== event.currentTarget) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < rect.left + rect.width / 2) readerBus.handler?.prev();
+          else readerBus.handler?.next();
+        }}
+      >
         <div
           ref={hostRef}
-          className="reader-page"
-          style={{
-            height: '100%',
-            width: viewMode === 'continuous' ? '100%' : 'min(920px, 100%)',
-            maxWidth: '100%',
-          }}
+          className={`reader-page${viewMode === 'continuous' ? ' continuous' : ''}`}
+          style={{ width: sheet.w || undefined, height: sheet.h || undefined }}
         />
+
+        {paginated && (
+          <>
+            <button
+              className="page-nav left"
+              title="Pagina precedente"
+              aria-label="Pagina precedente"
+              disabled={atStart}
+              onClick={(event) => {
+                event.stopPropagation();
+                readerBus.handler?.prev();
+              }}
+            >
+              <ChevronLeft size={22} />
+            </button>
+            <button
+              className="page-nav right"
+              title="Pagina successiva"
+              aria-label="Pagina successiva"
+              disabled={atEnd}
+              onClick={(event) => {
+                event.stopPropagation();
+                readerBus.handler?.next();
+              }}
+            >
+              <ChevronRight size={22} />
+            </button>
+          </>
+        )}
+
+        {!ready && !error && (
+          <div className="reader-loading">
+            <span className="spinner" />
+            <span>Apertura del libro…</span>
+          </div>
+        )}
       </div>
+
       {error && (
         <div className="toast" style={{ background: 'rgba(150,20,10,.94)' }}>
           {error}

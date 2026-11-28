@@ -44,6 +44,13 @@ export function App() {
     document.documentElement.dataset.theme = state.theme;
   }, [state.theme]);
 
+  /* la barra di stato non deve mostrare la pagina del libro quando si è altrove */
+  useEffect(() => {
+    const doc = state.docs.find((d) => d.id === state.activeDocId);
+    if (!doc || doc.kind !== 'reader') store.set({ status: 'Pronto' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.activeDocId]);
+
   /* --------------------------------------------------------------- comandi */
 
   useEffect(() => {
@@ -167,7 +174,9 @@ export function App() {
       </div>
 
       <div className="statusbar">
-        <span>{state.status}</span>
+        <span className="status-text" title={state.status}>
+          {state.status}
+        </span>
         {state.busy && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <span className="spinner" />
@@ -175,7 +184,7 @@ export function App() {
           </span>
         )}
         <span className="spacer" />
-        {activeDoc && (
+        {activeDoc?.kind === 'reader' && (
           <>
             <span className="mono">{state.viewMode === 'single' ? 'pagina singola' : state.viewMode === 'facing' ? 'doppia pagina' : 'scorrimento'}</span>
             <span className="mono">{Math.round(state.zoom * 100)}%</span>

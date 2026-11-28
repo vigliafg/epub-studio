@@ -17,6 +17,7 @@ declare module 'epubjs' {
     prev(): Promise<void>;
     destroy(): void;
     currentLocation(): Location | null;
+    resize(width?: number, height?: number): void;
     on(event: string, cb: (...args: any[]) => void): void;
     off(event: string, cb: (...args: any[]) => void): void;
     themes: {

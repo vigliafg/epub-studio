@@ -53,7 +53,12 @@ const exists = async (p) => {
 };
 
 async function findAsset() {
-  const response = await fetch(RELEASES, { headers: { 'User-Agent': 'epub-studio-build' } });
+  // Nelle CI non autenticate l'API GitHub va in rate limit (403): se il token
+  // è disponibile lo si usa, come fa actions/setup-node per le release.
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  const headers = { 'User-Agent': 'epub-studio-build', Accept: 'application/vnd.github+json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(RELEASES, { headers });
   if (!response.ok) throw new Error(`GitHub API ${response.status}`);
   const release = await response.json();
   for (const series of PY_SERIES) {

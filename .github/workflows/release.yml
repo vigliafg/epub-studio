@@ -36,6 +36,9 @@ jobs:
 
       - name: Genera il runtime Python incluso
         run: npm run runtime
+        env:
+          # l'API GitHub senza token va in rate limit sui runner condivisi
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Compila renderer e main
         run: npm run build
